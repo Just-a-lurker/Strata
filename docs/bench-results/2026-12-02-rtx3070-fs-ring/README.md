@@ -38,8 +38,8 @@ Matched rounds (each round starts the arms minutes apart, order alternating):
 
 VRAM: 4 of the 12 starts with STRATA_PARTIAL_PIN=1 ended with "0 MiB of VRAM free with everything loaded" (rel_pin r0,
 ring r2, ring8 r2, all r2; their expert caches 273-359 slots), none of the 9 starts without it. A ring arm that hung
-before READY in an earlier check had 0 MiB of VRAM and 1.2 GiB of Windows commit free. With the pin and the ring, raise
---vram-reserve-mib (768 suggested, not measured).
+before READY in an earlier check had 0 MiB of VRAM and 1.2 GiB of Windows commit free. Two later starts (the desktop
+holding 1.3 GiB): --vram-reserve-mib 768, and 512 with STRATA_PARTIAL_PIN_GIB=8, both ended at 0 MiB free.
 
 Output: the ring moves experts from the CPU to the GPU, which rounds differently (the engine's own cache note), so
 replies are not bit-identical to the run without it; every ring reply read is coherent (unique-word ratio 0.55-0.81, no
