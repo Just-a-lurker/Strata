@@ -10295,7 +10295,8 @@ int main(int argc, char** argv) {
     strata::core::RouterLookahead lookahead;
     // #1348, one prefetch design: with the Foresight swap space on (STRATA_FS_SLOTS) the look-ahead also runs on the pinned-RAM
     // tiers, where there are no pages to warm, and feeds its predictions to the swap space (STRATA_FS_AHEAD=0: not)
-    const bool fs_ahead = srcp != nullptr && [] { const char* v = std::getenv("STRATA_FS_SLOTS"); return v != nullptr && std::atoi(v) > 0; }() &&
+    const bool fs_ahead = srcp != nullptr && [] { const char* v = std::getenv("STRATA_FS_SLOTS"); const char* r = std::getenv("STRATA_FS_RING");
+                                                   return (v != nullptr && std::atoi(v) > 0) || (r != nullptr && std::atoi(r) > 0); }() &&
                           [] { const char* v = std::getenv("STRATA_FS_AHEAD"); return v == nullptr || std::atoi(v) != 0; }();
     // STRATA_LOOKAHEAD_STATS=1 (measurement only): run the predictor on any tier and score it against the real routing
     const bool la_stats = srcp != nullptr && [] { const char* v = std::getenv("STRATA_LOOKAHEAD_STATS"); return v != nullptr && std::atoi(v) != 0; }();
@@ -21031,7 +21032,7 @@ int main(int argc, char** argv) {
                     strata::program::ConcurrentReadSetup s;
                     s.prefill_help = env_on("STRATA_PREFILL_HELP");
                     s.split_mtp_batch = env_on("STRATA_SPLIT_MTP_BATCH");
-                    s.fs_slots = env_on("STRATA_FS_SLOTS");
+                    s.fs_slots = env_on("STRATA_FS_SLOTS") || env_on("STRATA_FS_RING");
                     s.pcie_dma = o.pcie_mode == "dma";
                     // (--remote-expert-opt works only through a helper cache, so without one it does not count)
                     s.helper_caches = prefill_src != srcp;

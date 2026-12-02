@@ -288,6 +288,8 @@ inline std::string env_conflicts() {
     if (v != nullptr && v[0] == '1') return "STRATA_PF_FUSED=1 (the fused prompt kernels read GGUF blocks)";
     v = set("STRATA_FS_SLOTS");
     if (v != nullptr && std::atoi(v) > 0) return "STRATA_FS_SLOTS (Foresight swaps GGUF blobs into slots)";
+    v = set("STRATA_FS_RING");
+    if (v != nullptr && std::atoi(v) > 0) return "STRATA_FS_RING (the Foresight ring copies GGUF blobs into slots)";
     v = set("STRATA_EXPERT_V2");
     if (v != nullptr && v[0] == '1') return "STRATA_EXPERT_V2=1 (the S26 kernels, not the CUDA layout, on IQ3_S)";
     v = set("STRATA_KV_GROW");

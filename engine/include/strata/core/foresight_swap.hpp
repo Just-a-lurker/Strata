@@ -19,6 +19,16 @@
 // Switches: STRATA_FS_SLOTS (per layer and card), STRATA_FS_BUDGET (copies per card per finished window, default 32),
 // STRATA_FS_ADMIT (misses within the last 4 windows before an expert is copied, default 1), STRATA_FS_DEPTH,
 // STRATA_FS_VERIFY=1 (test mode: every slot is read back and compared with its source the first time it is used).
+//
+// Ring mode (opt-in: STRATA_FS_RING=N > 0; it replaces STRATA_FS_SLOTS): ONE pool of N slots on the card, shared by every
+// layer and filled by the router look-ahead only (no copies after a miss).  A slot is reused within the same window as soon as
+// the dispatch is two layers past the one that last read it: the windows run one after another on one GPU, and the GPU
+// publishes a layer's routing only after the previous layer's combine, which waits for the grouped kernels that read the
+// slots - so when the host plans layer L, nothing of layer L-2 still reads a slot.  A copy is reused only once it has
+// landed.  Per-layer slots must instead survive `depth` whole windows, so a small card pays N x 48 x depth slots for what a
+// ring does with N.  STRATA_FS_RING_TOP (default 4): the next layer's predicted experts copied per layer, the ones most of
+// the window's tokens rank highest.  STRATA_FS_BUDGET defaults to RING_TOP x layers in this mode.  One GPU only (the
+// two-layer rule needs the serial windows of one card).
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
@@ -44,9 +54,20 @@ struct ForesightSwap {
         const uint8_t* src = nullptr;        ///< the host blob being copied in
         uint64_t bytes = 0;
         void* ev = nullptr;                  ///< cudaEvent_t on the layer's card
+        // ring mode only (under smu_)
+        int64_t layer = -1;                  ///< the layer of `expert`
+        bool referenced = false;             ///< a plan pointed at the slot since it was filled
+        uint64_t ref_win = 0;                ///< the window (`completed` count) whose plan last pointed at it
+        int64_t ref_layer = -1;              ///< ... and that plan's layer
     };
 
     int slots = 0, budget = 32, admit = 1, depth = 4;
+    bool ring = false;                       ///< STRATA_FS_RING: `slots` is the pool's size, shared by every layer
+    int ring_top = 4;                        ///< STRATA_FS_RING_TOP: predicted experts copied per layer
+    uint64_t ring_slot_bytes = 0;            ///< the pool's stride (the largest blob of any layer, 256-byte aligned)
+    int ring_next = 0;                       ///< where the free-slot search starts (under smu_)
+    std::atomic<int64_t> cur_layer{-1};      ///< ring mode: the layer the dispatch is planning now (set_cur_layer)
+    uint64_t late = 0, unpinned = 0;         ///< ring mode counters: a prediction for a layer already planned; a blob not page-locked
     int64_t n_layers = 0, n_expert = 0;
     std::unique_ptr<Slot[]> slot;            ///< n_layers x slots
     std::vector<int16_t> where;              ///< (layer, expert) -> slot in its layer, -1
@@ -89,9 +110,14 @@ struct ForesightSwap {
     void hold(int64_t layer, int32_t expert);
     void unhold(int64_t layer, int32_t expert);
     std::string report() const;
+    /// Ring mode: the dispatch thread, at the start of a layer's plan (before its look-ahead is submitted and before any take).
+    void set_cur_layer(int64_t layer) { cur_layer.store(layer, std::memory_order_release); }
 
 private:
     void request_locked(ExpertSource* src, int64_t layer, int32_t expert, bool predicted);
+    void request_ring_locked(ExpertSource* src, int64_t layer, int32_t expert);
+    Slot& slot_of(int64_t layer, int s) { return ring ? slot[(size_t) s] : slot[(size_t) (layer * slots + s)]; }
+    int64_t n_slots_total() const { return ring ? (int64_t) slots : n_layers * (int64_t) slots; }
     std::mutex smu_;                         ///< slot, where, card_* and the counters: the pool thread and the look-ahead thread
     std::mutex mu_;
     std::condition_variable cv_;
